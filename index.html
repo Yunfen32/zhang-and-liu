@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>张&amp;刘的恋爱指南</title><link rel="icon" href="favicon.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="secondary.css"></head><body><div id="love-guide" data-viewer-scope="device">
+<a class="skip" href="#guide-library">跳到问题解决指南</a>
+<header class="masthead"><div class="wrap mast-inner">
+  <a class="brand" href="#home" aria-label="张和刘的恋爱指南首页"><span class="brand-stamp" aria-hidden="true"><span>♥</span></span><span>张<span class="amp">&amp;</span>刘的恋爱指南</span></a>
+  <nav class="main-nav" aria-label="主导航">
+    <a href="#home" class="selected" aria-current="page" data-nav="home">指南首页</a><a href="#tools" data-nav="tools">双人工具</a><a href="#agreements" data-nav="agreements">我们的约定</a><a href="#journal" data-nav="journal">心情手记</a>
+  </nav>
+  <button type="button" class="couple-button" data-action="sync" title="双人手册与同步" aria-label="双人手册与同步"><span class="avatar first">张</span><span class="avatar second">刘</span><span class="chev"><i data-icon="chevron-down"></i></span></button>
+</div></header>
+<main class="wrap main-area">
+<div id="home-pane">
+<section class="hero" aria-labelledby="hero-title">
+ <div class="hero-copy"><div class="eyebrow"><span></span> A FIELD GUIDE TO LOVE</div>
+  <h1 id="hero-title">好好说话，<br><em>慢慢相爱。</em></h1>
+  <p>把相处中的小难题，写成两个人的解决办法。</p>
+  <div class="hero-actions"><button type="button" class="btn primary" data-action="browse"><i data-icon="book-open"></i>翻开指南</button><button type="button" class="btn" data-guide-new><i data-icon="pen"></i>写一篇指南</button></div>
+ </div>
+ <figure class="hero-art" aria-label="张和刘的明信片"><div class="postcard-stack"><div class="postcard"><img src="assets/hero.webp" width="1250" height="833" alt="青绿色和朱红色的复古听筒，电话线在中间绕成一颗心" fetchpriority="high"><span class="signature" aria-hidden="true">Zhang &amp; Liu</span></div><span class="tape" aria-hidden="true"></span></div></figure>
+</section>
+<section id="guide-library" aria-labelledby="guide-title">
+ <div class="section-head"><div class="section-title"><span class="section-mark" aria-hidden="true"></span><h2 id="guide-title">问题解决指南</h2></div>
+ <label class="search-box"><i data-icon="search"></i><input id="guide-search" type="search" placeholder="搜索问题或关键词…" aria-label="搜索问题或关键词" maxlength="160"></label></div>
+ <div class="filter-row" id="filters" aria-label="筛选指南">
+  <div class="category-filters"><button class="chip active" data-filter="全部指南" aria-pressed="true">全部指南</button><button class="chip" data-filter="沟通表达" aria-pressed="false">沟通表达</button><button class="chip" data-filter="情绪相处" aria-pressed="false">情绪相处</button><button class="chip" data-filter="日常生活" aria-pressed="false">日常生活</button><button class="chip" data-filter="信任边界" aria-pressed="false">信任边界</button></div>
+  <button class="saved-filter" data-filter="我的收藏" aria-pressed="false"><i data-icon="bookmark"></i>我的收藏</button>
+ </div>
+ <div class="card-grid" id="guide-list"></div><div id="more-guides" class="more-guides"></div>
+</section>
+</div>
+<section id="feature-content" hidden aria-label="双人手册"></section>
+</main>
+<footer class="footer"><div class="wrap footer-inner"><span><span class="footer-heart">♥</span> 张 &amp; 刘的恋爱指南</span><span class="footer-script" lang="en">Zhang &amp; Liu</span></div></footer>
+<dialog id="app-dialog" aria-labelledby="modal-title"><section class="modal-panel"><div class="modal-head"><div><p id="modal-subtitle" hidden></p><h2 id="modal-title"></h2></div><button class="icon-btn" data-action="close" aria-label="关闭弹窗"><i data-icon="x"></i></button></div><div id="modal-body" class="modal-body"></div></section></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</div><script src="guides.js"></script><script src="together.js"></script><script src="local-sync.js"></script><script src="handbook.js"></script></body></html>
