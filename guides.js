@@ -173,17 +173,58 @@
   const isCustom = id => customGuides().some(item => item.id === id);
   const segments = step => Array.isArray(step) ? step : ['', String(step ?? '')];
 
-  function search(query = '', category = '全部指南') {
-    const terms = trim(query).toLocaleLowerCase('zh-CN').split(/\s+/u).filter(Boolean);
-    return all().filter(item => {
-      if (category === '我的收藏' || category === '已收藏') {
-        if (!favorites().includes(item.id)) return false;
-      } else if (category && category !== '全部指南' && category !== item.category) return false;
+  // Common spoken phrases let the index work even when somebody has no name for the problem.
+  const extraTags = {
+    'keep-talking': ['吵架了', '总是吵架', '吵起来', '吵完架', '一开口就吵', '拌嘴', '顶嘴', '沟通不了'],
+    'low-mood': ['情绪低落', '怎么哄', '哄人', '她哭了', '他哭了', '哭了', '难受', '安抚', '压力大', '工作累'],
+    'different-schedules': ['没空陪我', '异地恋', '异地', '时间对不上', '没时间', '想见面', '作息不同', '没时间陪'],
+    'slow-replies': ['消息不回', '不理我', '已读不回', '回复慢', '异地恋', '秒回', '报备', '联系不上'],
+    'time-out': ['冷处理', '闹别扭', '冷战了', '冷战怎么办', '冷静期', '不想说话', '想一个人待着', '赌气', '断联'],
+    'shared-chores': ['不做家务', '不干活', '洗碗', '家务分配', '谁做家务', '打扫卫生'],
+    'phone-privacy': ['查手机', '查岗', '不给看手机', '看聊天记录', '不信任', '安全感不足'],
+    'apology': ['认错', '闹翻了', '道歉没用', '怎么和好', '和好如初', '伤了对方'],
+    'need-space': ['太黏人', '太粘人', '个人空间', '自己的时间', '独处时间', '一个人待着'],
+    'cost-sharing': ['约会谁买单', '没钱', '谁付钱', '花钱', 'AA制', '消费观', '金钱观'],
+    'different-opinions': ['意见不合', '闹矛盾', '意见不一致', '想法不同', '该听谁的', '分歧'],
+    'feeling-ignored': ['被忽略', '不关心我', '不重视我', '不在乎', '不专心', '一直玩手机', '被冷落'],
+    'friends-boundaries': ['吃醋了', '我吃醋了', '嫉妒', '异性朋友', '异性边界', '暧昧', '边界感'],
+    'change-plans': ['临时加班', '放我鸽子', '临时取消', '失约', '突然变卦', '又迟到'],
+    'old-conflict': ['冷战后', '和好后', '想起以前', '过不去', '旧事重提', '心里有疙瘩'],
+    'family-sharing': ['发合照', '晒照片', '公开恋情', '聊天截图', '告诉父母', '把私事告诉朋友']
+  };
 
-      const corpus = [item.title, item.description, item.category, item.context, item.opener,
-        ...(item.tags || []), ...(item.steps || []).flat()].join(' ').toLocaleLowerCase('zh-CN');
-      return terms.every(term => corpus.includes(term));
+  const normalise = value => trim(value).normalize('NFKC').toLocaleLowerCase('zh-CN');
+  const searchable = value => normalise(value).replace(/[，。？！、；：！？,.?!：:]/gu, ' ');
+  const conversational = /^(?:我和对方|我和对象|我们俩|两个人|我们|对方|对象|最近|总是|如果|感觉|觉得|一直|我|他|她)+|(?:了怎么办|要怎么办|该怎么办|怎么办|该怎么做|怎么解决|该怎么处理|的时候|了|呢|啊|呀)$/gu;
+
+  function search(query = '', category = '全部指南') {
+    const tokens = searchable(query).split(/\s+/u).filter(Boolean);
+    const saved = new Set(favorites());
+    const source = (category === '我写的' ? customGuides() : all()).filter(item => {
+      if (category === '我写的') return true;
+      if (category === '我的收藏' || category === '已收藏') return saved.has(item.id);
+      return !category || category === '全部指南' || category === item.category;
     });
+    if (!tokens.length) return source;
+    return source.map(item => {
+      const title = normalise(item.title);
+      const tags = [...(Array.isArray(item.tags) ? item.tags : []), ...(extraTags[item.id] || [])].map(normalise);
+      const body = searchable([item.category, item.description, item.context, item.opener, item.agreement,
+        ...(item.steps || []).flat()].join(' '));
+      let score = 0;
+      for (const token of tokens) {
+        const short = token.replace(conversational, '');
+        const options = short.length > 1 && short !== token ? [token, short] : [token];
+        let best = 0;
+        for (const word of options) {
+          const weight = title.includes(word) ? 6 : tags.includes(word) ? 5 : tags.some(tag => tag.includes(word)) ? 3 : body.includes(word) ? 1 : 0;
+          best = Math.max(best, word === token ? weight * 2 : weight);
+        }
+        if (!best) return { item, score: 0 };
+        score += best;
+      }
+      return { item, score };
+    }).filter(match => match.score).sort((a, b) => b.score - a.score).map(match => match.item);
   }
 
   function render(query = '', category = '全部指南') {
@@ -195,7 +236,7 @@
   }
 
   function favoriteText(selected) {
-    return app().icon('heart', 16) + (selected ? ' 已收藏' : ' 收藏指南');
+    return app().icon('bookmark', 16) + (selected ? '已收藏' : '收藏指南');
   }
 
   function toggleFavorite(id) {
@@ -213,82 +254,224 @@
     return selected;
   }
 
+  const companion = {
+    'keep-talking': 'time-out', 'low-mood': 'feeling-ignored', 'different-schedules': 'slow-replies',
+    'slow-replies': 'different-schedules', 'time-out': 'keep-talking', 'shared-chores': 'different-opinions',
+    'phone-privacy': 'friends-boundaries', 'apology': 'old-conflict', 'need-space': 'different-schedules',
+    'cost-sharing': 'different-opinions', 'different-opinions': 'keep-talking', 'feeling-ignored': 'low-mood',
+    'friends-boundaries': 'phone-privacy', 'change-plans': 'apology', 'old-conflict': 'apology',
+    'family-sharing': 'phone-privacy'
+  };
+
   function open(id) {
     const item = find(id);
     if (!item) { app().toast('这篇指南已移除'); return; }
     const selected = favorites().includes(id);
+    const key = esc(id);
+    const illustration = window.storySrc?.(item) || 'assets/meadow.webp';
+    const next = find(companion[id]) || items.find(other => other.category === item.category && other.id !== id);
     const stepsHtml = (item.steps || []).map(raw => {
       const [heading, body] = segments(raw);
-      return '<li>' + (heading ? '<strong>' + esc(heading) + '</strong>' : '') + '<p>' + esc(body) + '</p></li>';
+      return '<li><div>' + (heading ? '<h4>' + esc(heading) + '</h4>' : '') +
+        '<p>' + esc(body) + '</p></div></li>';
     }).join('');
-    const body = '<article class="guide-article"><section class="guide-section"><h3>什么时候用</h3><p>' + esc(item.context || item.description) +
-      '</p></section>' +
-      (item.opener ? '<section class="guide-section"><h3>试着这样开口</h3><blockquote class="guide-opener">“' + esc(item.opener) + '”</blockquote></section>' : '') +
-      '<section class="guide-section"><h3>一起试试</h3><ol class="guide-steps">' + stepsHtml + '</ol></section>' +
-      '<div class="guide-actions modal-actions"><button type="button" class="btn primary" data-guide-agreement="' + esc(id) + '">写成我们的约定</button>' +
-      '<button type="button" class="btn" data-guide-detail-favorite="' + esc(id) + '" aria-pressed="' + selected + '">' + favoriteText(selected) + '</button></div>' +
-      (isCustom(id) ? '<div class="guide-manage"><button type="button" class="btn" data-guide-edit="' + esc(id) + '">编辑指南</button> <button type="button" class="btn" data-guide-delete="' + esc(id) + '">删除指南</button></div>' : '') + '</article>';
+    const body = `<article class="rr-article">
+      <div class="rr-cover"><img src="${esc(illustration)}" alt=""><button type="button" class="rr-save" data-guide-detail-favorite="${key}" aria-pressed="${selected}">${favoriteText(selected)}</button></div>
+      <section class="rr-section rr-context"><h3>什么时候用</h3><p>${esc(item.context || item.description)}</p></section>
+      ${item.opener ? `<section class="rr-opener"><div class="rr-opener-head"><h3>试着这样开口</h3><button type="button" class="rr-text-button" data-guide-copy="${key}">复制这句话</button></div><blockquote data-guide-opening>${esc(item.opener)}</blockquote><span class="rr-ink-quote" aria-hidden="true">”</span></section>` : ''}
+      <section class="rr-section"><h3>一起试试</h3><ol class="rr-steps" role="list">${stepsHtml}</ol></section>
+      <div class="rr-agreement"><div><h3>写成我们的约定</h3><p>${esc(item.agreement || item.opener || item.title)}</p></div><button type="button" class="btn primary" data-guide-agreement="${key}">${app().icon('pen',16)} 写下约定</button></div>
+      ${isCustom(id) ? `<div class="rr-manage"><button type="button" class="rr-text-button" data-guide-edit="${key}">${app().icon('pen',14)} 编辑指南</button><button type="button" class="rr-text-button rr-destructive" data-guide-delete="${key}">删除指南</button></div>` : ''}
+      ${next ? `<div class="rr-related"><span>接着读</span><button type="button" class="rr-related-link" data-guide-read="${esc(next.id)}">${app().icon('book-open',17)}${esc(next.title)}</button></div>` : ''}
+    </article>`;
     app().modal(item.title, body, item.category + ' · 约 ' + (item.minutes || 2) + ' 分钟');
   }
 
-  function openEditor(id = '') {
-    const item = id ? customGuides().find(x => x.id === id) : null;
-    if (id && !item) return;
-    const options = categories.slice(1).map(category => '<option' + (item?.category === category ? ' selected' : '') + '>' + category + '</option>').join('');
-    const steps = (item?.steps || []).map(raw => segments(raw).filter(Boolean).join('：')).join('\n');
-    const form = '<form id="guide-editor" class="form-stack" data-edit-id="' + esc(id) + '">' +
-      '<label class="field">问题标题<input class="input" name="title" required maxlength="70" value="' + esc(item?.title) + '" placeholder="例如：熬夜等消息时，怎么说出担心？"></label>' +
-      '<label class="field">指南分类<select class="input" name="category">' + options + '</select></label>' +
-      '<label class="field">遇到了什么情况？<textarea class="input" name="context" required maxlength="480" rows="2" placeholder="记录一个你们都记得的时刻">' + esc(item?.context) + '</textarea></label>' +
-      '<label class="field">第一句话怎么说？（选填）<textarea class="input" name="opener" maxlength="450" rows="2" placeholder="写下真正说得出口的一句话">' + esc(item?.opener) + '</textarea></label>' +
-      '<label class="field">试过哪些办法？<textarea class="input" name="steps" required maxlength="3000" rows="4" placeholder="每行写一个步骤">' + esc(steps) + '</textarea></label>' +
-      '<div class="modal-actions"><button type="submit" class="btn primary">保存指南</button><button type="button" class="btn" data-guide-cancel="' + esc(id) + '">取消</button></div></form>';
-    app().modal(item ? '编辑我们的指南' : '写一篇指南', form);
+  async function copyOpening(button) {
+    const opener = find(button.dataset.guideCopy)?.opener;
+    if (!opener) return;
+    try {
+      await navigator.clipboard.writeText(opener);
+      button.textContent = '已复制';
+      app().toast('开场白已复制');
+      setTimeout(() => { if (button.isConnected) button.textContent = '复制这句话'; }, 2300);
+    } catch {
+      const target = document.querySelector('[data-guide-opening]');
+      const selection = window.getSelection();
+      if (selection && target) {
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      app().toast('可以长按或选中这句话，然后复制');
+    }
   }
 
-  function saveEditor(form) {
-    if (!form.reportValidity()) return;
+  const covers = [[18,'信纸'],[2,'猫咪'],[12,'秋千'],[8,'花束'],[4,'纸飞机'],[16,'小屋']];
+  const blank = {cover:'18', title: '', category: categories[1], context: '', opener: '', steps: ''};
+  const draftCache = new Map();
+  const draftPrefix = 'zl-reading-drafts-v1/' + location.pathname.replace(/index\.html$/, '') + '/';
+  const draftKey = id => draftPrefix + (id || '_new');
+  const fields = Object.keys(blank);
+  let baseline;
+  let editingSource;
+  let forceCopy = false;
+
+  function draftFor(id) {
+    const key = draftKey(id);
+    try {
+      const value = localStorage.getItem(key);
+      if (value) {
+        const saved = JSON.parse(value);
+        if (saved && fields.every(field => typeof saved.data?.[field] === 'string')) return saved;
+      }
+      if (!value) return draftCache.get(key);
+    } catch { /* Restricted storage falls back to this page. */ }
+    return draftCache.get(key);
+  }
+
+  function clearDraft(id) {
+    const key = draftKey(id);
+    draftCache.delete(key);
+    try { localStorage.removeItem(key); } catch { /* In-memory cache already cleared. */ }
+  }
+
+  function formData(form) {
     const data = new FormData(form);
-    const title = trim(data.get('title'));
-    const context = trim(data.get('context'));
-    const opener = trim(data.get('opener'));
-    const steps = String(data.get('steps') || '').split(/\r?\n/).map(trim).filter(Boolean);
-    if (!title || !context || !steps.length) {
-      app().toast('请填写标题、具体情境和至少一个步骤');
+    return Object.fromEntries(fields.map(field => [field, String(data.get(field) ?? '')]));
+  }
+
+  function initialData(item) {
+    if (!item) return {...blank};
+    return {
+      cover: String(item.cover || 18), title: item.title || '', category: item.category || categories[1], context: item.context || item.description || '',
+      opener: item.opener || '', steps: (item.steps || []).map(raw => segments(raw).filter(Boolean).join('：')).join('\n')
+    };
+  }
+
+  function keepDraft(form) {
+    const id = form.dataset.editId;
+    const data = formData(form);
+    forceCopy = false;
+    const message = form.querySelector('[data-guide-draft-status]');
+    const discard = form.querySelector('[data-guide-discard-view]');
+    const changed = fields.some(field => data[field] !== baseline[field]);
+    discard.hidden = !changed;
+    if (!changed) {
+      clearDraft(id);
+      message.textContent = '未修改';
+      return;
+    }
+    const key = draftKey(id);
+    const draft = {data, source: editingSource};
+    draftCache.set(key, draft);
+    try {
+      localStorage.setItem(key, JSON.stringify(draft));
+      message.textContent = '草稿已保存在此设备';
+    } catch {
+      message.textContent = '草稿暂存在当前页面';
+    }
+  }
+
+  function openEditor(id = '', skipDraft = false) {
+    const item = id ? customGuides().find(x => x.id === id) : null;
+    if (id && !item) { app().toast('这篇指南已移除'); return; }
+    const draft = skipDraft ? undefined : draftFor(id);
+    baseline = initialData(item);
+    editingSource = draft?.source ?? (item ? JSON.stringify(baseline) : '');
+    forceCopy = false;
+    const values = draft?.data || baseline;
+    const options = categories.slice(1).map(category => '<option' + (values.category === category ? ' selected' : '') + '>' + category + '</option>').join('');
+    const form = `<form id="guide-editor" class="form-stack rr-editor" data-edit-id="${esc(id)}">
+      <fieldset class="rr-pick"><legend>挑一张封面</legend><div>${covers.map(([n,label]) =>
+        `<label title="${label}"><input type="radio" name="cover" value="${n}" aria-label="${label}" ${Number(values.cover)===n?'checked':''}><img src="assets/story-${n}.webp" alt=""><span>${app().icon('check',13)}</span></label>`
+      ).join('')}</div></fieldset>
+      <label class="field">问题标题<input class="input" name="title" required maxlength="70" value="${esc(values.title)}" placeholder="比如，等不到消息时，怎么说出担心？"></label>
+      <label class="field rr-select">指南分类<select class="input" name="category">${options}</select></label>
+      <label class="field">当时发生了什么？<textarea class="input" name="context" required maxlength="480" rows="2" placeholder="写下一个你们都记得的情境">${esc(values.context)}</textarea></label>
+      <label class="field">可以怎么开口？（选填）<textarea class="input" name="opener" maxlength="450" rows="2" placeholder="写一句你自己说得出口的话">${esc(values.opener)}</textarea></label>
+      <label class="field">一起试试哪些做法？<textarea class="input" name="steps" aria-describedby="rr-steps-tip" required maxlength="3000" rows="4" placeholder="先听彼此说完当时的感受&#10;再约一个下次能尝试的小行动">${esc(values.steps)}</textarea><small id="rr-steps-tip">每行写一个步骤，保存后会依次排列。</small></label>
+      <div class="rr-draft"><span data-guide-draft-status>${draft ? '已恢复上次的草稿' : '填写时自动保存草稿'}</span><button type="button" class="rr-text-button" data-guide-discard-view ${draft ? '' : 'hidden'}>舍弃草稿</button></div>
+      <div data-guide-discard-prompt hidden></div><div class="rr-form-error" data-guide-feedback role="alert"></div>
+      <div class="modal-actions rr-editor-actions"><button type="submit" class="btn primary">${app().icon('check',16)} 保存指南</button><button type="button" class="btn" data-guide-cancel="${esc(id)}">${item ? '返回指南' : '暂时离开'}</button></div>
+    </form>`;
+    app().modal(item ? '编辑我们的指南' : '写一篇指南', form, '我们的手册');
+  }
+
+  function showDiscard(form) {
+    const prompt = form.querySelector('[data-guide-discard-prompt]');
+    prompt.hidden = false;
+    prompt.className = 'rr-confirm-inline';
+    prompt.innerHTML = '<p>舍弃尚未保存的修改？</p><div><button type="button" class="btn" data-guide-discard-back>继续填写</button><button type="button" class="rr-text-button rr-destructive" data-guide-discard-confirm>舍弃草稿</button></div>';
+    prompt.querySelector('button').focus();
+  }
+
+  async function saveEditor(form) {
+    if (!form.reportValidity() || form.dataset.saving) return;
+    const values = formData(form);
+    const title = trim(values.title), context = trim(values.context), opener = trim(values.opener);
+    const stepLines = values.steps.split(/\r?\n/).map(trim).filter(Boolean);
+    const feedback = form.querySelector('[data-guide-feedback]');
+    if (!title || !context || !stepLines.length) {
+      feedback.textContent = '请填写问题标题、具体情境和至少一个做法。';
       form.elements[!title ? 'title' : !context ? 'context' : 'steps'].focus();
       return;
     }
-    const category = String(data.get('category'));
+    const category = values.category;
     if (!categories.slice(1).includes(category)) return;
     const current = customGuides();
-    const id = form.dataset.editId || ('our-' + crypto.randomUUID());
-    if (form.dataset.editId && !current.some(item => item.id === id)) { app().close(); app().toast('这篇指南已移除'); return; }
+    const originalId = form.dataset.editId;
+    const original = originalId ? current.find(entry => entry.id === originalId) : null;
+    if (originalId && !forceCopy && (!original || JSON.stringify(initialData(original)) !== editingSource)) {
+      feedback.innerHTML = '<p>原指南已在别处修改或删除。可以把这份草稿另存成一篇新指南。</p><button type="button" class="btn" data-guide-save-copy>另存为新指南</button>';
+      feedback.querySelector('button').focus();
+      return;
+    }
+    const isEdit = Boolean(original && !forceCopy);
+    const id = isEdit ? original.id : 'our-' + (globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2)));
+    const stepsUnchanged = original && initialData(original).steps === values.steps;
     const entry = {
-      id, title, category, description: context, context, opener, steps,
-      agreement: steps.join('\n'), tags: [], art: categoryArt[category],
-      minutes: Math.max(1, Math.ceil((context + opener + steps.join('')).length / 280))
+      ...(isEdit ? original : {}), id, title, category, cover:Number(values.cover) || 18, description: context, context, opener,
+      steps: stepsUnchanged ? original.steps : stepLines,
+      agreement: stepsUnchanged && original.agreement ? original.agreement : stepLines.join('\n'),
+      tags: original?.tags || [], art: categoryArt[category],
+      minutes: Math.max(1, Math.ceil((context + opener + stepLines.join('')).length / 280))
     };
-    app().set('customGuides', form.dataset.editId ? current.map(item => item.id === id ? entry : item) : [entry, ...current]);
-    app().refresh();
-    open(id);
-    app().toast('已保存这篇指南');
+    form.dataset.saving = 'true';
+    const submit = form.querySelector('[type=submit]');
+    submit.disabled = true;
+    try {
+      await app().set('customGuides', isEdit ? current.map(item => item.id === id ? entry : item) : [entry, ...current]);
+      clearDraft(originalId);
+      app().refresh();
+      open(id);
+      app().toast('这篇指南已保存');
+    } catch {
+      feedback.textContent = '暂时无法保存。可以先复制文字留存，然后重试。';
+      feedback.scrollIntoView({block:'nearest'});
+    } finally {
+      delete form.dataset.saving;
+      submit.disabled = false;
+    }
   }
 
   function confirmDelete(id) {
     const item = customGuides().find(item => item.id === id);
     if (!item) return;
-    app().modal('删除这篇指南？', '<p>《' + esc(item.title) + '》将从你们的指南中移除。</p><div class="modal-actions">' +
-      '<button type="button" class="btn" data-guide-cancel="' + esc(id) + '">保留指南</button>' +
-      '<button type="button" class="btn primary" data-guide-confirm-delete="' + esc(id) + '">确认删除</button></div>');
+    app().modal('删除这篇指南？', `<div class="rr-removal"><p>《${esc(item.title)}》将从指南和收藏中移除。此前另存的约定仍会保留。</p><p data-guide-remove-error role="alert"></p><div class="modal-actions"><button type="button" class="btn" data-guide-cancel="${esc(id)}">保留指南</button><button type="button" class="btn rr-danger-btn" data-guide-confirm-delete="${esc(id)}">确认删除</button></div></div>`);
   }
 
-  function remove(id) {
+  async function remove(id) {
     if (!isCustom(id)) return;
-    app().set('customGuides', customGuides().filter(item => item.id !== id));
-    if (favorites().includes(id)) app().set('favorites', favorites().filter(value => value !== id));
-    app().close();
-    app().refresh();
-    app().toast('已删除指南');
+    try {
+      if (favorites().includes(id)) await app().set('favorites', favorites().filter(value => value !== id));
+      await app().set('customGuides', customGuides().filter(item => item.id !== id));
+      clearDraft(id);
+      app().close();
+      app().refresh();
+      app().toast('指南已删除');
+    } catch { app().toast('删除未完成，请重试'); }
   }
 
   document.addEventListener('click', event => {
@@ -296,7 +479,8 @@
     if (!button) return;
     event.preventDefault();
     event.stopPropagation();
-    toggleFavorite(button.dataset.guideFavorite || button.dataset.guideDetailFavorite);
+    try { toggleFavorite(button.dataset.guideFavorite || button.dataset.guideDetailFavorite); }
+    catch { app().toast('收藏暂未保存，请再试一次'); }
   }, true);
 
   document.addEventListener('click', event => {
@@ -304,9 +488,28 @@
     if (!button) return;
     const data = button.dataset;
     if ('guideNew' in data) return openEditor();
+    if ('guideRead' in data) return open(data.guideRead);
     if ('guideEdit' in data) return openEditor(data.guideEdit);
     if ('guideDelete' in data) return confirmDelete(data.guideDelete);
     if ('guideConfirmDelete' in data) return remove(data.guideConfirmDelete);
+    if ('guideCopy' in data) return copyOpening(button);
+    if ('guideDiscardView' in data) return showDiscard(button.form);
+    if ('guideDiscardBack' in data) {
+      button.closest('[data-guide-discard-prompt]').hidden = true;
+      button.form.querySelector('[data-guide-discard-view]').focus();
+      return;
+    }
+    if ('guideDiscardConfirm' in data) {
+      const id = button.form.dataset.editId;
+      clearDraft(id);
+      openEditor(id, true);
+      app().toast('未保存的修改已舍弃');
+      return;
+    }
+    if ('guideSaveCopy' in data) {
+      forceCopy = true;
+      return saveEditor(button.form);
+    }
     if ('guideCancel' in data) return data.guideCancel ? open(data.guideCancel) : app().close();
     if ('guideAgreement' in data) {
       const item = find(data.guideAgreement);
@@ -314,6 +517,17 @@
     }
   });
 
+  function onEditorInput(event) {
+    const form = event.target.closest?.('#guide-editor');
+    if (!form) return;
+    const feedback = form.querySelector('[data-guide-feedback]');
+    if (feedback.firstChild) feedback.replaceChildren();
+    const prompt = form.querySelector('[data-guide-discard-prompt]');
+    prompt.hidden = true;
+    keepDraft(form);
+  }
+  document.addEventListener('input', onEditorInput);
+  document.addEventListener('change', onEditorInput);
   document.addEventListener('submit', event => {
     if (event.target.id !== 'guide-editor') return;
     event.preventDefault();
